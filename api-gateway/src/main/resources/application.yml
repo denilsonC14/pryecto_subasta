@@ -1,0 +1,202 @@
+server:
+  port: 8000
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      routes:
+        # API 1.1: Servicio de Autenticación y Gestión de Cuenta
+        - id: auth-service-register
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/register
+          filters:
+            - StripPrefix=3
+
+        - id: auth-service-login
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/login
+          filters:
+            - StripPrefix=3
+
+        - id: auth-service-refresh
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/refreshToken
+          filters:
+            - StripPrefix=3
+
+        # Nuevos endpoints de auth
+        - id: auth-service-validate-token
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/validateToken
+          filters:
+            - StripPrefix=3
+
+        - id: auth-service-logout
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/logout
+          filters:
+            - StripPrefix=3
+
+        - id: auth-service-revoke-token
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/revokeToken
+          filters:
+            - StripPrefix=3
+
+        - id: auth-service-sessions
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/sessions
+          filters:
+            - StripPrefix=3
+            - name: JwtAuthenticationFilter
+
+        - id: auth-service-roles-test
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/roles/test
+          filters:
+            - StripPrefix=3
+            - name: JwtAuthenticationFilter
+
+        - id: auth-service-admin-test
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/admin/test
+          filters:
+            - StripPrefix=3
+            - name: JwtAuthenticationFilter
+
+        # API 1.2: Servicio de Administración de Usuarios
+        - id: user-service-admin-users
+          uri: lb://user-service
+          predicates:
+            - Path=/api/v1/admin/users/**
+          filters:
+            - StripPrefix=2  # Cambiar de 3 a 2 para conservar /admin
+            - name: JwtAuthenticationFilter
+
+        # Cambio de contraseña (usuario autenticado)
+        - id: user-service-change-password
+          uri: lb://user-service
+          predicates:
+            - Path=/api/v1/users/me/password
+          filters:
+            - StripPrefix=3
+            - name: JwtAuthenticationFilter
+
+        # API 2: Servicio de Subastas (Productos)
+        - id: auction-service-productos
+          uri: lb://auction-service
+          predicates:
+            - Path=/api/v1/productos/**
+          filters:
+            - StripPrefix=2  # Cambiar de 3 a 2 para mantener /productos
+            - name: JwtAuthenticationFilter
+
+        # API 3: Servicio de Pujas (Crear puja) - DEBE IR ANTES que auction-service-subastas
+        - id: bid-service-crear-puja
+          uri: lb://bid-service
+          predicates:
+            - Path=/api/v1/subastas/*/pujas
+            - Method=POST
+          filters:
+            - StripPrefix=2  # Cambiar de 3 a 2 para mantener /subastas
+            - name: JwtAuthenticationFilter
+
+        # API 2: Servicio de Subastas (Subastas) - DEBE IR DESPUÉS de bid-service-crear-puja
+        - id: auction-service-subastas
+          uri: lb://auction-service
+          predicates:
+            - Path=/api/v1/subastas/**
+          filters:
+            - StripPrefix=2  # Cambiar de 3 a 2 para mantener /subastas
+            - name: JwtAuthenticationFilter
+
+        # API 4: Servicio de Consulta de Subastas Activas
+        # Rutas específicas primero (antes que las generales)
+        - id: auction-query-service-subastas-search
+          uri: lb://auction-query-service
+          predicates:
+            - Path=/api/v1/subastas/search
+          filters:
+            - StripPrefix=2
+            - name: JwtAuthenticationFilter
+
+        - id: auction-query-service-subasta-detalle
+          uri: lb://auction-query-service
+          predicates:
+            - Path=/api/v1/subastas/{id}
+            - Method=GET
+          filters:
+            - StripPrefix=3
+            - name: JwtAuthenticationFilter
+
+        - id: auction-query-service-subastas
+          uri: lb://auction-query-service
+          predicates:
+            - Path=/api/v1/subastas
+            - Method=GET
+          filters:
+            - StripPrefix=3
+            - name: JwtAuthenticationFilter
+
+        # API 4: Historial de usuario
+        - id: auction-query-service-historial
+          uri: lb://auction-query-service
+          predicates:
+            - Path=/api/v1/usuarios/me/historial
+          filters:
+            - StripPrefix=2
+            - name: JwtAuthenticationFilter
+
+        # API 5: Servicio de Notificaciones (WebSocket)
+        - id: notification-service-websocket
+          uri: lb://notification-service
+          predicates:
+            - Path=/ws/**
+          filters:
+            - name: JwtAuthenticationFilter
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, gateway
+
+logging:
+  level:
+    org.springframework.cloud.gateway: DEBUG
+    org.springframework.web: DEBUG
+
+---
+spring:
+  config:
+    activate:
+      on-profile: docker
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka-server:8761/eureka/
